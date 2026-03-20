@@ -1,0 +1,31 @@
+[project]
+name = "todoist-local-sync"
+version = "0.1.0"
+description = "Minimal local Todoist sync using the Sync API and SQLite."
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.28.0,<0.29.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.11.0,<0.12.0",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["todoist_local_sync*"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
