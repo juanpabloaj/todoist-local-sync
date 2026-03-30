@@ -23,6 +23,7 @@ After that, use the virtualenv interpreter or activate `.venv/`.
 python -m todoist_local_sync.cli init
 python -m todoist_local_sync.cli sync --full
 python -m todoist_local_sync.cli sync
+python -m todoist_local_sync.cli sync --json
 python -m todoist_local_sync.cli status
 ```
 
@@ -38,6 +39,10 @@ The sync process retries transient Todoist API failures such as `429`, `502`, `5
 `504` with backoff. If the completed-task or activity-event step still fails after retries,
 the active sync can still succeed and the failed step will be retried on the next run without
 advancing its watermark.
+
+By default, `sync` emits a single-line summary suitable for cron and `journalctl`. Use
+`--json` for structured output and `--verbose` to enable informational logs. Detailed
+failure context stays in warning logs instead of the single-line summary.
 
 ## Development
 

@@ -28,16 +28,30 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Force a full sync using sync_token='*'.",
     )
+    sync_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit structured JSON output.",
+    )
+    sync_parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Enable informational logs.",
+    )
 
     subparsers.add_parser("status", help="Show local database status.")
     return parser
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    logging.basicConfig(level=logging.WARNING, format="%(message)s")
     logger = logging.getLogger(__name__)
     parser = build_parser()
     args = parser.parse_args()
+    if getattr(args, "verbose", False):
+        logging.getLogger().setLevel(logging.INFO)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
     try:
         settings = Settings.from_env(Path(args.env_file))
@@ -63,27 +77,25 @@ def main() -> None:
         if args.command == "sync":
             engine.initialize()
             result = engine.sync(full=args.full)
-            print(
-                json.dumps(
-                    {
-                        "full_sync": result.full_sync,
-                        "previous_sync_token": result.previous_sync_token,
-                        "next_sync_token": result.next_sync_token,
-                        "applied_counts": result.applied_counts,
-                        "completed_tasks_count": result.completed_tasks_count,
-                        "completed_tasks_error": result.completed_tasks_error,
-                        "completed_tasks_since": result.completed_tasks_since,
-                        "completed_tasks_until": result.completed_tasks_until,
-                        "completion_events_count": result.completion_events_count,
-                        "completion_events_error": result.completion_events_error,
-                        "completion_events_since": result.completion_events_since,
-                        "completion_events_until": result.completion_events_until,
-                        "db_path": str(settings.db_path),
-                    },
-                    indent=2,
-                    sort_keys=True,
-                )
-            )
+            payload = {
+                "full_sync": result.full_sync,
+                "previous_sync_token": result.previous_sync_token,
+                "next_sync_token": result.next_sync_token,
+                "applied_counts": result.applied_counts,
+                "completed_tasks_count": result.completed_tasks_count,
+                "completed_tasks_error": result.completed_tasks_error,
+                "completed_tasks_since": result.completed_tasks_since,
+                "completed_tasks_until": result.completed_tasks_until,
+                "completion_events_count": result.completion_events_count,
+                "completion_events_error": result.completion_events_error,
+                "completion_events_since": result.completion_events_since,
+                "completion_events_until": result.completion_events_until,
+                "db_path": str(settings.db_path),
+            }
+            if args.json:
+                print(json.dumps(payload, indent=2, sort_keys=True))
+            else:
+                print(format_sync_result(payload))
             return
 
         if args.command == "status":
@@ -114,6 +126,29 @@ def main() -> None:
     except Exception as exc:
         logger.error("%s: %s", type(exc).__name__, exc)
         raise SystemExit(1) from None
+
+
+def format_sync_result(payload: dict[str, object]) -> str:
+    applied_counts = payload["applied_counts"]
+    if not isinstance(applied_counts, dict):
+        raise TypeError("applied_counts must be a dictionary")
+
+    completed_tasks_error = payload["completed_tasks_error"] or "-"
+    completion_events_error = payload["completion_events_error"] or "-"
+    status = "partial" if completed_tasks_error != "-" or completion_events_error != "-" else "ok"
+    return (
+        "sync "
+        f"{status} "
+        f"full={str(payload['full_sync']).lower()} "
+        f"active_items={applied_counts.get('items', 0)} "
+        f"active_projects={applied_counts.get('projects', 0)} "
+        f"active_sections={applied_counts.get('sections', 0)} "
+        f"active_notes={applied_counts.get('notes', 0)} "
+        f"active_labels={applied_counts.get('labels', 0)} "
+        f"completed_tasks={payload['completed_tasks_count']} "
+        f"completion_events={payload['completion_events_count']} "
+        f"db={payload['db_path']}"
+    )
 
 
 if __name__ == "__main__":
