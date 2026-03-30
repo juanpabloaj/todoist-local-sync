@@ -1,11 +1,19 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime
 from typing import Any
-from urllib import parse, request
+from urllib import error, parse, request
 
 import httpx
+
+RETRYABLE_HTTP_STATUS_CODES = {429, 502, 503, 504}
+BACKOFF_SECONDS = (2, 5, 10, 20)
+
+
+class TodoistTransientError(Exception):
+    """Transient upstream failure that can be retried later."""
 
 
 class TodoistSyncAPI:
@@ -80,8 +88,7 @@ class TodoistSyncAPI:
                     "User-Agent": "todoist-local-sync/0.1.0",
                 },
             )
-            with request.urlopen(req, timeout=self.timeout_seconds) as response:
-                payload = json.loads(response.read().decode("utf-8"))
+            payload = self._urlopen_json(req)
 
             completed_tasks.extend(payload.get("items", []))
             cursor = payload.get("next_cursor")
@@ -118,9 +125,11 @@ class TodoistSyncAPI:
                 if cursor:
                     params["cursor"] = cursor
 
-                response = client.get(self.activity_url, params=params)
-                response.raise_for_status()
-                payload = response.json()
+                payload = self._httpx_get_json(
+                    client=client,
+                    url=self.activity_url,
+                    params=params,
+                )
 
                 events.extend(payload.get("results", []))
                 cursor = payload.get("next_cursor")
@@ -128,3 +137,67 @@ class TodoistSyncAPI:
                     break
 
         return events
+
+    def _urlopen_json(self, req: request.Request) -> dict[str, Any]:
+        for attempt, delay in enumerate(BACKOFF_SECONDS, start=1):
+            try:
+                with request.urlopen(req, timeout=self.timeout_seconds) as response:
+                    return json.loads(response.read().decode("utf-8"))
+            except error.HTTPError as exc:
+                if exc.code not in RETRYABLE_HTTP_STATUS_CODES:
+                    raise
+                if attempt == len(BACKOFF_SECONDS):
+                    raise TodoistTransientError(
+                        f"Todoist returned HTTP {exc.code} for {req.full_url}"
+                    ) from exc
+                self._sleep_for_retry(delay=delay, retry_after=exc.headers.get("Retry-After"))
+            except error.URLError as exc:
+                if attempt == len(BACKOFF_SECONDS):
+                    raise TodoistTransientError(
+                        f"Todoist request failed for {req.full_url}: {exc.reason}"
+                    ) from exc
+                time.sleep(delay)
+
+        with request.urlopen(req, timeout=self.timeout_seconds) as response:
+            return json.loads(response.read().decode("utf-8"))
+
+    def _httpx_get_json(
+        self,
+        *,
+        client: httpx.Client,
+        url: str,
+        params: dict[str, str],
+    ) -> dict[str, Any]:
+        for attempt, delay in enumerate(BACKOFF_SECONDS, start=1):
+            try:
+                response = client.get(url, params=params)
+                response.raise_for_status()
+                return response.json()
+            except httpx.HTTPStatusError as exc:
+                status_code = exc.response.status_code
+                if status_code not in RETRYABLE_HTTP_STATUS_CODES:
+                    raise
+                if attempt == len(BACKOFF_SECONDS):
+                    raise TodoistTransientError(
+                        f"Todoist returned HTTP {status_code} for {exc.request.url}"
+                    ) from exc
+                self._sleep_for_retry(
+                    delay=delay,
+                    retry_after=exc.response.headers.get("Retry-After"),
+                )
+            except httpx.RequestError as exc:
+                if attempt == len(BACKOFF_SECONDS):
+                    raise TodoistTransientError(
+                        f"Todoist request failed for {exc.request.url}: {exc}"
+                    ) from exc
+                time.sleep(delay)
+
+        response = client.get(url, params=params)
+        response.raise_for_status()
+        return response.json()
+
+    def _sleep_for_retry(self, *, delay: int, retry_after: str | None) -> None:
+        if retry_after and retry_after.isdigit():
+            time.sleep(int(retry_after))
+            return
+        time.sleep(delay)

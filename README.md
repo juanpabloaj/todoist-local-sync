@@ -34,6 +34,11 @@ The `sync` command combines:
 
 Completed tasks are stored in `completed_tasks`, while completion events are stored in `completion_events`. The activity endpoint is used to capture recurring-task completions that may not appear in the completed-task archive.
 
+The sync process retries transient Todoist API failures such as `429`, `502`, `503`, and
+`504` with backoff. If the completed-task or activity-event step still fails after retries,
+the active sync can still succeed and the failed step will be retried on the next run without
+advancing its watermark.
+
 ## Development
 
 Install development tools:

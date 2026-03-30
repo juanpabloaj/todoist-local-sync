@@ -18,7 +18,7 @@ Run commands from the repository root.
 
 ## Coding Style & Naming Conventions
 
-Target Python 3.11+ and keep code ASCII unless a file already requires Unicode. Use 4-space indentation, `snake_case` for functions and modules, `PascalCase` for classes, and short docstrings only where they add value. Keep comments in English and focused on non-obvious logic. Format with `ruff format` and lint with `ruff check`. Use neutral example data in docs, tests, and SQL snippets; do not include personal task names or private-looking content. Prefer small, single-purpose modules and preserve the current separation between config, API, database, and sync layers.
+Target Python 3.11+ and keep code ASCII unless a file already requires Unicode. Use 4-space indentation, `snake_case` for functions and modules, `PascalCase` for classes, and short docstrings only where they add value. Keep comments in English and focused on non-obvious logic. Format with `ruff format` and lint with `ruff check`. Use neutral example data in docs, tests, and SQL snippets; do not include personal task names or private-looking content. Catch only expected exceptions that can be handled safely; do not use broad `except Exception` to downgrade unknown failures into warnings. Use `warning` only for expected, recoverable external failures, and use `error` for fatal command failures. Prefer small, single-purpose modules and preserve the current separation between config, API, database, and sync layers.
 
 ## Testing Guidelines
 
